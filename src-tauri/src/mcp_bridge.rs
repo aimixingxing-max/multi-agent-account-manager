@@ -932,6 +932,7 @@ pub fn diehao_tools_to_mcp_list() -> Vec<Value> {
             "items": { "type": "string" },
             "description": "可选，本地附件文件绝对路径列表（最多 6 个，单文件不超过 50MB）。"
           },
+          "side_chat_title": { "type": "string", "description": "可选，仅 Muse 账号有效：指定旁聊标题（如 WA-客户名），按标题创建或复用独立旁聊，避免多客户上下文混杂。" },
           "wait_timeout_secs": { "type": "number", "description": "可选，同步等待回复的超时秒数（默认 90，范围 5~600）。" }
         },
         "required": ["prompt"]
@@ -1474,6 +1475,53 @@ async fn execute_diehao_mcp_tool_with_exclude(
         return Err("不能递归调用当前正在执行内置大脑的账号".to_string());
       }
       let attachments = load_local_attachments_for_mcp(args)?;
+      let side_chat_title = args
+        .get("side_chat_title")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+      if tool_name == "diehao_ask_account" && pid == "muse" {
+        if let Some(side_title) = side_chat_title {
+          let wait_secs = args
+            .get("wait_timeout_secs")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(90)
+            .clamp(5, 600);
+          let (_cancel_tx, cancel_rx) = oneshot::channel::<()>();
+          let att_vec = attachments.unwrap_or_default();
+          let reply_text = tokio::time::timeout(
+            Duration::from_secs(wait_secs),
+            Box::pin(mgr.execute_bridge_ai_turn_with_options(
+              app,
+              &crate::providers::ProviderId::muse(),
+              &target_uuid,
+              prompt,
+              &att_vec,
+              Some(side_title),
+              None,
+              cancel_rx,
+            )),
+          )
+          .await
+          .map_err(|_| format!("Muse 旁聊「{side_title}」在 {wait_secs} 秒内未完成回复"))??;
+          let task_id = format!("mcp_{}", uuid::Uuid::new_v4().simple());
+          return Ok(json!({
+            "task_id": task_id,
+            "kind": "direct",
+            "done": true,
+            "status": "done",
+            "side_chat_title": side_title,
+            "account": {
+              "provider_id": pid,
+              "account_uuid": target_uuid,
+              "alias": target_alias,
+            },
+            "content": reply_text,
+            "media": [],
+            "error": Value::Null,
+          }));
+        }
+      }
       let prev_ids: std::collections::HashSet<String> = snap_before
         .cue_direct_chats
         .iter()
