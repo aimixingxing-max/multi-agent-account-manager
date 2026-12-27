@@ -1050,7 +1050,7 @@ fn account_capabilities_for_provider(pid: &str) -> Vec<&'static str> {
 }
 
 fn supports_direct_chat_provider(pid: &str) -> bool {
-  matches!(pid, "muse" | "hark" | "cue" | "xiaodou" | "dot" | "external")
+  matches!(pid, "muse" | "hark" | "cue" | "xiaodou" | "dot" | "gemini" | "external")
 }
 
 fn sanitize_account_for_mcp(acc: &AccountRecord, provider_name: &str) -> Value {
@@ -1480,7 +1480,7 @@ async fn execute_diehao_mcp_tool_with_exclude(
         .and_then(|v| v.as_str())
         .map(str::trim)
         .filter(|s| !s.is_empty());
-      if tool_name == "diehao_ask_account" && pid == "muse" {
+      if tool_name == "diehao_ask_account" && (pid == "muse" || pid == "gemini") {
         if let Some(side_title) = side_chat_title {
           let wait_secs = args
             .get("wait_timeout_secs")
@@ -1493,7 +1493,7 @@ async fn execute_diehao_mcp_tool_with_exclude(
             Duration::from_secs(wait_secs),
             Box::pin(mgr.execute_bridge_ai_turn_with_options(
               app,
-              &crate::providers::ProviderId::muse(),
+              &if pid == "gemini" { crate::providers::ProviderId::gemini() } else { crate::providers::ProviderId::muse() },
               &target_uuid,
               prompt,
               &att_vec,
